@@ -1,0 +1,319 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Xml.Linq;
+using Wp81Signer.Core;
+
+namespace Wp81Signer.Tests
+{
+    public sealed class SignerTests : IDisposable
+    {
+        readonly string folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "wp81-" + Path.GetRandomFileName())).FullName;
+
+        public SignerTests() => Lang.Russian = true;
+
+        public void Dispose() => Directory.Delete(folder, true);
+
+        [Fact]
+        public void Signature_of_real_signtool_is_valid()
+        {
+            AppPackage app = AppPackage.Open(Path.Combine(AppContext.BaseDirectory, "Fixtures", "signtool.appx"));
+
+            Assert.Equal(SignatureState.Valid, app.Signature);
+            Assert.Equal("App1", app.Name);
+            Assert.True(app.ForEmulator);
+        }
+
+        [Fact]
+        public void Resigning_keeps_everything_but_the_signature()
+        {
+            string source = Path.Combine(AppContext.BaseDirectory, "Fixtures", "signtool.appx");
+            string target = Sign(source);
+
+            Assert.Equal(SignatureState.Valid, AppPackage.Open(target).Signature);
+            using var before = new ZipReader(File.OpenRead(source));
+            using var after = new ZipReader(File.OpenRead(target));
+            Assert.Equal(before.Items.Select(item => item.Name), after.Items.Select(item => item.Name));
+            foreach (ZipItem item in before.Items.Where(item => item.Name != Names.Catalog && item.Name != Names.Signature))
+            {
+                Assert.Equal(before.Read(item), after.Read(after.Find(item.Name)!));
+            }
+            // Список программ внутри каталога тот же, что сделал signtool; отличаются только его номер и время.
+            Assert.Equal(CatalogEntries(before), CatalogEntries(after));
+        }
+
+        static byte[] CatalogEntries(ZipReader zip)
+        {
+            Cms.TryOpen(zip.Read(zip.Find(Names.Catalog)!), out byte[] list, out _);
+            DerNode[] fields = DerNode.Parse(list).Children();
+            return Bytes.Join(fields[0].Raw, fields[3].Raw, fields[4].Raw, fields[5].Raw);
+        }
+
+        [Fact]
+        public void Unsigned_package_gets_signed_and_source_stays_the_same()
+        {
+            string source = Samples.Package(folder, Samples.Files());
+            byte[] before = File.ReadAllBytes(source);
+            AppPackage app = AppPackage.Open(source);
+            Assert.Equal(SignatureState.None, app.Signature);
+            Assert.Equal(0, app.ChangedFiles);
+            Assert.Equal("Проверка", app.Name);
+            Assert.Equal("#3a6ea5", app.Background);
+            Assert.Equal(70000, app.Logo!.Length);
+            Assert.False(app.ForEmulator);
+
+            AppPackage signed = AppPackage.Open(Sign(source));
+
+            Assert.Equal(SignatureState.Valid, signed.Signature);
+            Assert.Equal(Samples.Publisher, signed.Signer);
+            Assert.Equal(before, File.ReadAllBytes(source));
+        }
+
+        [Fact]
+        public void Signing_twice_works()
+        {
+            string once = Sign(Samples.Package(folder, Samples.Files()));
+            string twice = Path.Combine(folder, "twice.appx");
+            using (SigningCertificate certificate = Certificates.CreateFor(Samples.Publisher)) Signer.Sign(once, twice, certificate);
+
+            Assert.Equal(SignatureState.Valid, AppPackage.Open(twice).Signature);
+            using var zip = new ZipReader(File.OpenRead(twice));
+            Assert.Single(zip.Items, item => item.Name == Names.Signature);
+        }
+
+        [Fact]
+        public void Own_certificate_replaces_publisher()
+        {
+            string source = Samples.Package(folder, Samples.Files());
+            string pfx = Samples.Pfx(folder, "CN=Someone Else, O=\"Home, Sweet\"", "пароль");
+            string target = Output();
+            using (SigningCertificate certificate = Certificates.Open(pfx, "пароль")) Signer.Sign(source, target, certificate);
+
+            AppPackage app = AppPackage.Open(target);
+            Assert.Equal(SignatureState.Valid, app.Signature);
+            Assert.Equal(app.Signer, app.Publisher);
+            Assert.Contains("Someone Else", app.Publisher);
+            Assert.Equal("Проверка", app.Name);
+        }
+
+        [Theory]
+        [InlineData("не подпись издателя", "CN=Developer")]
+        [InlineData("CN=Иван Петров", "CN=Иван Петров")]
+        [InlineData("CN=A, O=B, C=RU", "CN=A, O=B, C=RU")]
+        public void Any_publisher_can_be_signed(string publisher, string expected)
+        {
+            string target = Sign(Samples.Package(folder, Samples.Files(publisher)));
+
+            AppPackage app = AppPackage.Open(target);
+            Assert.Equal(SignatureState.Valid, app.Signature);
+            Assert.Equal(expected, app.Publisher);
+            Assert.Equal(expected, Certificates.PublisherFor(publisher));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Package_repacked_by_an_ordinary_archiver_is_repaired(bool slashes)
+        {
+            Dictionary<string, byte[]> files = Samples.Files();
+            files["Assets/новая картинка.png"] = Samples.Noise(9, 5000);
+            files["LICENSE"] = Encoding.UTF8.GetBytes("text");
+            string source = Samples.Repacked(folder, files, slashes);
+            Assert.Equal(files.Count, AppPackage.Open(source).ChangedFiles);
+
+            string target = Sign(source);
+
+            AppPackage app = AppPackage.Open(target);
+            Assert.Equal(SignatureState.Valid, app.Signature);
+            Assert.Equal(0, app.ChangedFiles);
+            using var zip = new ZipReader(File.OpenRead(target));
+            Assert.DoesNotContain(zip.Items, item => item.IsFolder || item.Name.Contains("\\") || item.Name.Any(letter => letter > 126));
+            foreach (KeyValuePair<string, byte[]> file in files)
+            {
+                Assert.Equal(file.Value, zip.Read(zip.Items.Single(item => Names.InBlockMap(item.Name) == file.Key.Replace('/', '\\'))));
+            }
+        }
+
+        [Fact]
+        public void One_replaced_file_is_repaired_and_the_rest_is_copied()
+        {
+            string source = Path.Combine(folder, "edited.appx");
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "signtool.appx"), source);
+            using (var zip = System.IO.Compression.ZipFile.Open(source, System.IO.Compression.ZipArchiveMode.Update))
+            {
+                zip.GetEntry("resources.pri")!.Delete();
+                using Stream entry = zip.CreateEntry("resources.pri").Open();
+                entry.Write(Samples.Noise(5, 100000), 0, 100000);
+            }
+            AppPackage edited = AppPackage.Open(source);
+            Assert.Equal(SignatureState.Broken, edited.Signature);
+            Assert.Equal(1, edited.ChangedFiles);
+
+            Assert.Equal(SignatureState.Valid, AppPackage.Open(Sign(source)).Signature);
+        }
+
+        [Fact]
+        public void Removed_file_disappears_from_the_block_map()
+        {
+            string source = Path.Combine(folder, "edited.appx");
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "signtool.appx"), source);
+            using (var zip = System.IO.Compression.ZipFile.Open(source, System.IO.Compression.ZipArchiveMode.Update)) zip.GetEntry("resources.pri")!.Delete();
+            Assert.Equal(1, AppPackage.Open(source).ChangedFiles);
+
+            string target = Sign(source);
+
+            Assert.Equal(SignatureState.Valid, AppPackage.Open(target).Signature);
+            using var signed = new ZipReader(File.OpenRead(target));
+            Assert.DoesNotContain("resources.pri", Encoding.UTF8.GetString(signed.Read(signed.Find(Names.BlockMap)!)));
+        }
+
+        [Fact]
+        public void Bundle_is_signed_with_everything_inside()
+        {
+            string source = Samples.Bundle(folder);
+            AppPackage before = AppPackage.Open(source);
+            Assert.Equal("Проверка", before.Name);
+            Assert.False(before.ForEmulator);
+            Assert.Equal(0, before.ChangedFiles);
+
+            string pfx = Samples.Pfx(folder, "CN=Someone Else", "");
+            string target = Output(".appxbundle");
+            using (SigningCertificate certificate = Certificates.Open(pfx, "")) Signer.Sign(source, target, certificate);
+
+            Assert.Equal(SignatureState.Valid, AppPackage.Open(target).Signature);
+            byte[] file = File.ReadAllBytes(target);
+            using var zip = new ZipReader(File.OpenRead(target));
+            XElement packages = Xml.Read(zip.Read(zip.Find(Names.BundleManifest)!)).Root!.Child("Packages")!;
+            Assert.Equal(2, packages.Elements().Count());
+            foreach (XElement package in packages.Elements())
+            {
+                string inner = Path.Combine(folder, "inner.appx");
+                File.WriteAllBytes(inner, Bytes.Slice(file, int.Parse(package.Text("Offset")), int.Parse(package.Text("Size"))));
+                AppPackage app = AppPackage.Open(inner);
+                Assert.Equal(SignatureState.Valid, app.Signature);
+                Assert.Equal("CN=Someone Else", app.Publisher);
+            }
+        }
+
+        [Fact]
+        public void Hash_follows_the_block_map()
+        {
+            HashKind sha512 = HashKind.FromUri("http://www.w3.org/2001/04/xmlenc#sha512")!;
+            string target = Sign(Samples.Package(folder, Samples.Files(), sha512));
+
+            Assert.Equal(SignatureState.Valid, AppPackage.Open(target).Signature);
+        }
+
+        [Fact]
+        public void Any_changed_byte_breaks_the_signature()
+        {
+            string target = Sign(Samples.Package(folder, Samples.Files()));
+            byte[] signed = File.ReadAllBytes(target);
+            var random = new Random(1);
+            for (int i = 0; i < 300; i++)
+            {
+                byte[] copy = (byte[])signed.Clone();
+                copy[random.Next(copy.Length)] ^= (byte)(1 << random.Next(8));
+                string path = Path.Combine(folder, "changed.appx");
+                File.WriteAllBytes(path, copy);
+                // Испорченный файл либо не открывается с понятной ошибкой, либо его подпись не признаётся.
+                try
+                {
+                    AppPackage app = AppPackage.Open(path);
+                    Assert.NotEqual(SignatureState.Valid, app.Signature);
+                }
+                catch (SigningException) { }
+            }
+        }
+
+        [Fact]
+        public void Old_xap_needs_no_signature()
+        {
+            string manifest = "<Deployment xmlns=\"http://schemas.microsoft.com/windowsphone/2012/deployment\"><App xmlns=\"\" Title=\"Игра\" Version=\"1.0.0.0\" Publisher=\"Я\"><IconPath IsRelative=\"true\">Icon.png</IconPath></App></Deployment>";
+            var files = new Dictionary<string, byte[]> { ["WMAppManifest.xml"] = Encoding.UTF8.GetBytes(manifest), ["Icon.png"] = Samples.Noise(1, 50) };
+            AppPackage app = AppPackage.Open(Samples.Repacked(folder, files));
+            Assert.True(app.IsXap);
+            Assert.False(app.IsProtected);
+            Assert.Equal("Игра", app.Name);
+            Assert.Equal(50, app.Logo!.Length);
+
+            files["WMAppPRHeader.xml"] = new byte[1];
+            Assert.True(AppPackage.Open(Samples.Repacked(folder, files)).IsProtected);
+        }
+
+        [Fact]
+        public void Wrong_files_are_explained()
+        {
+            string text = Path.Combine(folder, "text.appx");
+            File.WriteAllText(text, "это не архив");
+            Assert.Contains("не приложение", Assert.Throws<SigningException>(() => AppPackage.Open(text)).Message);
+
+            string archive = Samples.Repacked(folder, new Dictionary<string, byte[]> { ["readme.txt"] = new byte[10] });
+            Assert.Contains("AppxManifest.xml", Assert.Throws<SigningException>(() => AppPackage.Open(archive)).Message);
+
+            string half = Path.Combine(folder, "half.appx");
+            byte[] signed = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "signtool.appx"));
+            File.WriteAllBytes(half, signed.Take(signed.Length / 2).ToArray());
+            Assert.Throws<SigningException>(() => AppPackage.Open(half));
+
+            // Файл, который не открылся, не остаётся занят.
+            foreach (string path in new[] { text, archive, half })
+            {
+                using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+            }
+        }
+
+        [Fact]
+        public void Names_in_dos_encoding_are_accepted()
+        {
+            byte[] data = File.ReadAllBytes(Samples.Repacked(folder, new Dictionary<string, byte[]>(Samples.Files()) { ["Assets/QQQ.png"] = Samples.Noise(9, 500) }));
+            for (int i = 0; i + 3 < data.Length; i++)
+            {
+                if (data[i] == 'Q' && data[i + 1] == 'Q' && data[i + 2] == 'Q') new byte[] { 0xE4, 0xAE, 0xE2 }.CopyTo(data, i); // «фот» в кодировке 866.
+            }
+            string source = Path.Combine(folder, "dos.appx");
+            File.WriteAllBytes(source, data);
+
+            Assert.Equal(SignatureState.Valid, AppPackage.Open(Sign(source)).Signature);
+        }
+
+        [Fact]
+        public void Failed_signing_leaves_no_files()
+        {
+            string source = Samples.Repacked(folder, new Dictionary<string, byte[]> { ["readme.txt"] = new byte[10] });
+            int count = Directory.GetFiles(folder).Length;
+            Assert.Throws<SigningException>(() => Sign(source));
+            Assert.Equal(count, Directory.GetFiles(folder).Length);
+        }
+
+        [Fact]
+        public void Wrong_certificates_are_explained()
+        {
+            Assert.Contains("пароль", Error(() => Certificates.Open(Samples.Pfx(folder, "CN=A", "right"), "wrong")));
+            Assert.Contains("истёк", Error(() => Certificates.Open(Samples.Pfx(folder, "CN=A", "", validDays: -1), "")));
+            Assert.Contains("не предназначен", Error(() => Certificates.Open(Samples.Pfx(folder, "CN=A", "", usage: "1.3.6.1.5.5.7.3.1"), "")));
+
+            static string Error(Action action) => Assert.ThrowsAny<SigningException>(action).Message;
+        }
+
+        string Sign(string source, [CallerMemberName] string test = "")
+        {
+            string publisher = AppPackage.Open(source).Publisher;
+            string target = Output(".appx", test);
+            using (SigningCertificate certificate = Certificates.CreateFor(publisher)) Signer.Sign(source, target, certificate);
+            return target;
+        }
+
+        /// <summary>Куда писать подписанное. Если задана папка WP81SIGNER_OUT, файлы остаются в ней: их проверяют посторонние программы.</summary>
+        string Output(string extension = ".appx", [CallerMemberName] string test = "")
+        {
+            string? keep = Environment.GetEnvironmentVariable("WP81SIGNER_OUT");
+            if (keep == null) return Path.Combine(folder, "signed" + extension);
+            Directory.CreateDirectory(keep);
+            return Path.Combine(keep, $"{test}-{Path.GetRandomFileName().Substring(0, 4)}{extension}");
+        }
+    }
+}

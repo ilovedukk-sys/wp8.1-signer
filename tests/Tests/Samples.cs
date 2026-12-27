@@ -1,0 +1,141 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using Wp81Signer.Core;
+
+namespace Wp81Signer.Tests
+{
+    /// <summary>Небольшие приложения для проверки: такие, как их собирает Visual Studio, и испорченные архиваторами.</summary>
+    static class Samples
+    {
+        public const string Publisher = "CN=Test Publisher";
+
+        public static Dictionary<string, byte[]> Files(string publisher = Publisher, string architecture = "arm") => new Dictionary<string, byte[]>
+        {
+            ["App.exe"] = Program(1, 150000),
+            ["Library.dll"] = Program(2, 1024),
+            ["Assets/Logo.scale-100.png"] = Noise(3, 300),
+            ["Assets/Logo.scale-240.png"] = Noise(4, 70000),
+            ["empty.dat"] = new byte[0],
+            ["AppxManifest.xml"] = Encoding.UTF8.GetBytes($@"<?xml version=""1.0"" encoding=""utf-8""?>
+<Package xmlns=""http://schemas.microsoft.com/appx/2010/manifest"" xmlns:m3=""http://schemas.microsoft.com/appx/2014/manifest"">
+  <Identity Name=""Test.App"" Publisher=""{publisher}"" Version=""1.2.3.4"" ProcessorArchitecture=""{architecture}"" />
+  <Properties><DisplayName>Проверка</DisplayName><PublisherDisplayName>Test</PublisherDisplayName><Logo>Assets\StoreLogo.png</Logo></Properties>
+  <Prerequisites><OSMinVersion>6.3.1</OSMinVersion><OSMaxVersionTested>6.3.1</OSMaxVersionTested></Prerequisites>
+  <Resources><Resource Language=""ru-RU"" /></Resources>
+  <Applications>
+    <Application Id=""App"" Executable=""App.exe"" EntryPoint=""Test.App"">
+      <m3:VisualElements DisplayName=""Проверка"" Description=""Проверка"" Square150x150Logo=""Assets\Logo.png"" Square44x44Logo=""Assets\Logo.png"" ForegroundText=""light"" BackgroundColor=""#3a6ea5"" />
+    </Application>
+  </Applications>
+</Package>"),
+        };
+
+        /// <summary>Пакет без подписи, но с верной картой блоков.</summary>
+        public static string Package(string folder, Dictionary<string, byte[]> files, HashKind? hash = null)
+        {
+            string path = Path.Combine(folder, "app.appx");
+            File.WriteAllBytes(path, Package(files, hash));
+            return path;
+        }
+
+        public static byte[] Package(Dictionary<string, byte[]> files, HashKind? hash = null)
+        {
+            var output = new MemoryStream();
+            var writer = new ZipWriter(output, HashKind.Sha256);
+            byte[] start = Encoding.UTF8.GetBytes($"<BlockMap xmlns=\"http://schemas.microsoft.com/appx/2010/blockmap\" HashMethod=\"{(hash ?? HashKind.Sha256).Uri}\" />");
+            var map = new BlockMap(start);
+            foreach (KeyValuePair<string, byte[]> file in files)
+            {
+                writer.Add(file.Key, file.Value, false);
+                if (!file.Key.EndsWith(".appx")) map.Add(file.Key, file.Value);
+            }
+            writer.Add(Names.BlockMap, map.Write(), true);
+            writer.Add(Names.ContentTypes, ContentTypes.Complete(null, files.Keys.Append(Names.BlockMap))!, true);
+            writer.Finish();
+            return output.ToArray();
+        }
+
+        /// <summary>Набор из приложения и картинок к нему.</summary>
+        public static string Bundle(string folder)
+        {
+            byte[] app = Package(Files());
+            Dictionary<string, byte[]> pictures = Files();
+            pictures.Remove("App.exe");
+            pictures.Remove("Library.dll");
+            byte[] resources = Package(pictures);
+            string path = Path.Combine(folder, "app.appxbundle");
+            File.WriteAllBytes(path, Package(new Dictionary<string, byte[]>
+            {
+                ["App_arm.appx"] = app,
+                ["App_scale-140.appx"] = resources,
+                [Names.BundleManifest] = Encoding.UTF8.GetBytes($@"<?xml version=""1.0"" encoding=""UTF-8""?>
+<Bundle xmlns=""http://schemas.microsoft.com/appx/2013/bundle"" SchemaVersion=""1.0"">
+  <Identity Name=""Test.App"" Publisher=""{Publisher}"" Version=""1.2.3.4"" />
+  <Packages>
+    <Package Type=""application"" Version=""1.2.3.4"" Architecture=""arm"" FileName=""App_arm.appx"" Offset=""42"" Size=""{app.Length}"" />
+    <Package Type=""resource"" Version=""1.2.3.4"" ResourceId=""scale-140"" FileName=""App_scale-140.appx"" Offset=""42"" Size=""{resources.Length}"" />
+  </Packages>
+</Bundle>"),
+            }));
+            return path;
+        }
+
+        /// <summary>То, что получится, если распаковать приложение, поправить и сжать обычным архиватором.</summary>
+        public static string Repacked(string folder, Dictionary<string, byte[]> files, bool slashes = true)
+        {
+            string path = Path.Combine(folder, "app.appx");
+            using (var zip = new ZipArchive(File.Create(path), ZipArchiveMode.Create))
+            {
+                zip.CreateEntry("Assets/");
+                foreach (KeyValuePair<string, byte[]> file in files)
+                {
+                    using (Stream entry = zip.CreateEntry(slashes ? file.Key : file.Key.Replace('/', '\\')).Open()) entry.Write(file.Value, 0, file.Value.Length);
+                }
+            }
+            return path;
+        }
+
+        /// <summary>Файл .pfx, который мог бы сделать человек.</summary>
+        public static string Pfx(string folder, string subject, string password, int validDays = 100, string usage = "1.3.6.1.5.5.7.3.3")
+        {
+            using (RSA key = RSA.Create())
+            {
+                key.KeySize = 2048;
+                var request = new CertificateRequest(subject, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new Oid(usage) }, false));
+                using (X509Certificate2 certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-200), DateTimeOffset.UtcNow.AddDays(validDays)))
+                {
+                    string path = Path.Combine(folder, "my.pfx");
+                    File.WriteAllBytes(path, certificate.Export(X509ContentType.Pfx, password));
+                    return path;
+                }
+            }
+        }
+
+        public static byte[] Noise(int seed, int size)
+        {
+            var result = new byte[size];
+            new Random(seed).NextBytes(result);
+            return result;
+        }
+
+        /// <summary>Файл с заголовком программы: по нему подпись решает, что вносить в список целостности кода.</summary>
+        static byte[] Program(int seed, int size)
+        {
+            byte[] result = Noise(seed, size);
+            result[0] = (byte)'M';
+            result[1] = (byte)'Z';
+            BitConverter.GetBytes(128).CopyTo(result, 0x3C);
+            BitConverter.GetBytes(0x00004550).CopyTo(result, 128);
+            BitConverter.GetBytes((ushort)0x10B).CopyTo(result, 128 + 24);
+            new byte[8].CopyTo(result, 128 + 24 + 128);
+            return result;
+        }
+    }
+}

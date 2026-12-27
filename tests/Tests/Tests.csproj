@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Программа работает на .NET Framework, поэтому на Windows тесты идут и на нём. -->
+    <TargetFrameworks>net10.0;net472</TargetFrameworks>
+    <NoWarn Condition="'$(TargetFramework)' == 'net472'">CS8600;CS8601;CS8602;CS8603;CS8604;CS8619;CS8620</NoWarn>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>Wp81Signer.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Ядро подключено исходниками, как и в самой программе: так она остаётся одним файлом. -->
+    <Compile Include="..\..\src\Core\*.cs" LinkBase="Core" />
+    <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.4" />
+    <Using Include="Xunit" />
+    <Content Include="Fixtures\*.appx" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

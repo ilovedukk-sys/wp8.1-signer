@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- .NET Framework 4.7.2 уже есть в Windows 10 и 11, поэтому программа — один маленький файл без установки. -->
+    <TargetFramework>net472</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Описания .NET Framework не говорят, где бывает null: эти предупреждения относятся к ним, а не к коду. -->
+    <NoWarn>CS8600;CS8601;CS8602;CS8603;CS8604;CS8619;CS8620</NoWarn>
+    <AssemblyName>wp81-signer</AssemblyName>
+    <RootNamespace>Wp81Signer</RootNamespace>
+    <Version>1.0.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>Подпись WP 8.1</Product>
+    <AssemblyTitle>Подпись приложений Windows Phone 8.1</AssemblyTitle>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Prefer32Bit>false</Prefer32Bit>
+    <DebugType>none</DebugType>
+    <GenerateSupportedRuntime>false</GenerateSupportedRuntime>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Ядро подключено исходниками, чтобы рядом с программой не было лишних библиотек. -->
+    <Compile Include="..\Core\*.cs" LinkBase="Core" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Resource Include="app.ico" />
+  </ItemGroup>
+
+</Project>

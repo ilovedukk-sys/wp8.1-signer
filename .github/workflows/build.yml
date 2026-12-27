@@ -1,0 +1,58 @@
+name: Сборка
+
+on:
+  push:
+    branches: [main, 'claude/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Сборка и проверка
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Программа
+        run: dotnet build src/App -c Release -nologo
+      - name: Тесты на .NET 10
+        run: dotnet run --project tests/Tests -f net10.0
+      - name: Тесты на .NET Framework, как в самой программе
+        env:
+          WP81SIGNER_OUT: ${{ github.workspace }}\out\signed
+        run: dotnet run --project tests/Tests -f net472
+      - name: Проверка signtool и MakeAppx
+        shell: pwsh
+        run: tools/verify.ps1 out/signed
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wp81-signer
+          path: src/App/bin/Release/net472/wp81-signer.exe
+          if-no-files-found: error
+
+  # Черновик видит только владелец репозитория, публикует его он сам.
+  release:
+    name: Черновик релиза
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: wp81-signer
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/release.sh wp81-signer.exe
