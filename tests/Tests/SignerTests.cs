@@ -183,16 +183,15 @@ namespace Wp81Signer.Tests
         [Fact]
         public void Removed_file_disappears_from_the_block_map()
         {
-            string source = Path.Combine(folder, "edited.appx");
-            File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "signtool.appx"), source);
-            using (var zip = System.IO.Compression.ZipFile.Open(source, System.IO.Compression.ZipArchiveMode.Update)) zip.GetEntry("resources.pri")!.Delete();
+            string source = Samples.Package(folder, Samples.Files());
+            using (var zip = System.IO.Compression.ZipFile.Open(source, System.IO.Compression.ZipArchiveMode.Update)) zip.GetEntry("empty.dat")!.Delete();
             Assert.NotEqual(0, AppPackage.Open(source).ChangedFiles);
 
             string target = Sign(source);
 
             Assert.Equal(SignatureState.Valid, AppPackage.Open(target).Signature);
             using var signed = new ZipReader(File.OpenRead(target));
-            Assert.DoesNotContain("resources.pri", Encoding.UTF8.GetString(signed.Read(signed.Find(Names.BlockMap)!)));
+            Assert.DoesNotContain("empty.dat", Encoding.UTF8.GetString(signed.Read(signed.Find(Names.BlockMap)!)));
         }
 
         [Fact]
