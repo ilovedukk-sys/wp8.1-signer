@@ -19,7 +19,8 @@ namespace Wp81Signer.Tests
         {
             ["App.exe"] = Program(1, 150000),
             ["Library.dll"] = Program(2, 1024),
-            ["Assets/Logo.scale-100.png"] = Noise(3, 300),
+            ["Assets/Logo.png"] = Noise(3, 300),
+            ["Assets/StoreLogo.png"] = Noise(6, 200),
             ["Assets/Logo.scale-240.png"] = Noise(4, 70000),
             ["empty.dat"] = new byte[0],
             ["AppxManifest.xml"] = Encoding.UTF8.GetBytes($@"<?xml version=""1.0"" encoding=""utf-8""?>
@@ -65,10 +66,17 @@ namespace Wp81Signer.Tests
         public static string Bundle(string folder)
         {
             byte[] app = Package(Files());
-            Dictionary<string, byte[]> pictures = Files();
-            pictures.Remove("App.exe");
-            pictures.Remove("Library.dll");
-            byte[] resources = Package(pictures);
+            byte[] resources = Package(new Dictionary<string, byte[]>
+            {
+                ["Assets/Logo.scale-140.png"] = Noise(7, 90000),
+                ["AppxManifest.xml"] = Encoding.UTF8.GetBytes($@"<?xml version=""1.0"" encoding=""utf-8""?>
+<Package xmlns=""http://schemas.microsoft.com/appx/2010/manifest"" xmlns:m2=""http://schemas.microsoft.com/appx/2013/manifest"">
+  <Identity Name=""Test.App"" Publisher=""{Publisher}"" Version=""1.2.3.4"" ResourceId=""scale-140"" />
+  <Properties><m2:ResourcePackage>true</m2:ResourcePackage><DisplayName>Проверка</DisplayName><PublisherDisplayName>Test</PublisherDisplayName><Logo>Assets\Logo.png</Logo></Properties>
+  <Prerequisites><OSMinVersion>6.3.1</OSMinVersion><OSMaxVersionTested>6.3.1</OSMaxVersionTested></Prerequisites>
+  <Resources><Resource m2:Scale=""140"" /></Resources>
+</Package>"),
+            });
             string path = Path.Combine(folder, "app.appxbundle");
             File.WriteAllBytes(path, Package(new Dictionary<string, byte[]>
             {
@@ -78,8 +86,8 @@ namespace Wp81Signer.Tests
 <Bundle xmlns=""http://schemas.microsoft.com/appx/2013/bundle"" SchemaVersion=""1.0"">
   <Identity Name=""Test.App"" Publisher=""{Publisher}"" Version=""1.2.3.4"" />
   <Packages>
-    <Package Type=""application"" Version=""1.2.3.4"" Architecture=""arm"" FileName=""App_arm.appx"" Offset=""42"" Size=""{app.Length}"" />
-    <Package Type=""resource"" Version=""1.2.3.4"" ResourceId=""scale-140"" FileName=""App_scale-140.appx"" Offset=""42"" Size=""{resources.Length}"" />
+    <Package Type=""application"" Version=""1.2.3.4"" Architecture=""arm"" FileName=""App_arm.appx"" Offset=""42"" Size=""{app.Length}""><Resources><Resource Language=""ru-RU"" /></Resources></Package>
+    <Package Type=""resource"" Version=""1.2.3.4"" ResourceId=""scale-140"" FileName=""App_scale-140.appx"" Offset=""42"" Size=""{resources.Length}""><Resources><Resource Scale=""140"" /></Resources></Package>
   </Packages>
 </Bundle>"),
             }));

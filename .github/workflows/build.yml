@@ -32,8 +32,11 @@ jobs:
           WP81SIGNER_OUT: ${{ github.workspace }}\out\signed
         run: dotnet run --project tests/Tests -f net472
       - name: Проверка signtool и MakeAppx
-        shell: pwsh
-        run: tools/verify.ps1 out/signed
+        # Windows PowerShell работает на .NET Framework, как и сама программа.
+        shell: powershell
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          tools\verify.ps1 out\signed
       - uses: actions/upload-artifact@v4
         with:
           name: wp81-signer
