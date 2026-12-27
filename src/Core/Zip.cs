@@ -51,13 +51,16 @@ namespace Wp81Signer.Core
 
         public ZipItem? Find(string name) => Items.FirstOrDefault(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
 
+        /// <summary>Читает файл целиком и сверяет контрольную сумму: повреждённую подпись нельзя принять за верную.</summary>
         public byte[] Read(ZipItem item)
         {
             using (Stream data = Open(item))
             {
-                var result = new MemoryStream();
-                data.CopyTo(result);
-                return result.ToArray();
+                var copy = new MemoryStream();
+                data.CopyTo(copy);
+                byte[] result = copy.ToArray();
+                if (result.Length != item.Size || Crc32.Append(0, result, result.Length) != item.Crc) throw Broken();
+                return result;
             }
         }
 

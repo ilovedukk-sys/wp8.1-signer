@@ -156,8 +156,15 @@ namespace Wp81Signer.Core
             if (certificate == null) return;
             using (certificate)
             {
-                Signer = certificate.Subject;
-                Expires = certificate.NotAfter;
+                try
+                {
+                    Signer = certificate.Subject;
+                    Expires = certificate.NotAfter;
+                }
+                catch (CryptographicException)
+                {
+                    return; // Поля сертификата испорчены.
+                }
                 if (!genuine || ChangedFiles > 0 || Signer != Publisher || !Matches(zip, file, content)) return;
                 Signature = Expires < DateTime.Now ? SignatureState.Expired : SignatureState.Valid;
             }

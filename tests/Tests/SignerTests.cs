@@ -212,11 +212,22 @@ namespace Wp81Signer.Tests
         {
             string target = Sign(Samples.Package(folder, Samples.Files()));
             byte[] signed = File.ReadAllBytes(target);
-            var random = new Random(1);
-            for (int i = 0; i < 300; i++)
+            long signature, start, end;
+            using (var zip = new ZipReader(File.OpenRead(target)))
             {
+                ZipItem item = zip.Find(Names.Signature)!;
+                signature = item.Offset;
+                start = item.DataOffset;
+                end = start + item.PackedSize - 1; // В последнем байте сжатых данных есть биты, которые ничего не значат.
+            }
+            var random = new Random(1);
+            for (int i = 0; i < 400; i++)
+            {
+                // Половина попаданий — в приложение, половина — в саму подпись. Заголовок подписи (время файла и подобное)
+                // не заверен ничем, так устроен формат, поэтому его не трогаем.
+                long position = i % 2 == 0 ? random.Next((int)signature) : start + random.Next((int)(end - start));
                 byte[] copy = (byte[])signed.Clone();
-                copy[random.Next(copy.Length)] ^= (byte)(1 << random.Next(8));
+                copy[position] ^= (byte)(1 << random.Next(8));
                 string path = Path.Combine(folder, "changed.appx");
                 File.WriteAllBytes(path, copy);
                 // Испорченный файл либо не открывается с понятной ошибкой, либо его подпись не признаётся.
