@@ -85,6 +85,23 @@ namespace Wp81Signer.Tests
             }
         }
 
+        /// <summary>Тот же пакет, но с пометкой «размеры указаны после данных» у файлов, где их там нет.</summary>
+        public static byte[] WithFalseMarks(byte[] package)
+        {
+            byte[] result = (byte[])package.Clone();
+            using (var zip = new ZipReader(new MemoryStream(package)))
+            {
+                int entry = (int)zip.Items.Max(item => item.End);
+                foreach (ZipItem item in zip.Items)
+                {
+                    result[item.Offset + 6] |= 8;
+                    result[entry + 8] |= 8;
+                    entry += item.Header.Length;
+                }
+            }
+            return result;
+        }
+
         /// <summary>Набор из приложения и картинок к нему.</summary>
         public static string Bundle(string folder)
         {

@@ -168,7 +168,7 @@ namespace Wp81Signer.Core
         /// <summary>Верно ли карта описывает файл, который лежит в архиве.</summary>
         public bool Describes(ZipItem item, FileScan scan)
         {
-            if (item.Name != Names.InZip(item.Name) || !old.TryGetValue(Names.InBlockMap(item.Name), out XElement? file)) return false;
+            if (!item.IsWellFormed || item.Name != Names.InZip(item.Name) || !old.TryGetValue(Names.InBlockMap(item.Name), out XElement? file)) return false;
             List<XElement> blocks = file.Elements(Space + "Block").ToList();
             if (file.Text("Size") != Number(scan.Size) || file.Text("LfhSize") != Number(item.DataOffset - item.Offset) || blocks.Count != scan.Blocks.Count) return false;
             for (int i = 0; i < blocks.Count; i++)

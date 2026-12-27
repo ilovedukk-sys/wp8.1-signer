@@ -83,6 +83,20 @@ namespace Wp81Signer.Tests
         }
 
         [Fact]
+        public void Missing_descriptors_are_repaired()
+        {
+            string source = Path.Combine(folder, "marked.appx");
+            File.WriteAllBytes(source, Samples.WithFalseMarks(Samples.Package(Samples.Files())));
+            Assert.Equal(Samples.Files().Count, AppPackage.Open(source).ChangedFiles);
+
+            string target = Sign(source);
+
+            Assert.Equal(SignatureState.Valid, AppPackage.Open(target).Signature);
+            using var zip = new ZipReader(File.OpenRead(target));
+            Assert.All(zip.Items, item => Assert.True(item.IsWellFormed));
+        }
+
+        [Fact]
         public void Signing_twice_works()
         {
             string once = Sign(Samples.Package(folder, Samples.Files()));
@@ -148,7 +162,7 @@ namespace Wp81Signer.Tests
         }
 
         [Fact]
-        public void One_replaced_file_is_repaired_and_the_rest_is_copied()
+        public void Package_edited_in_place_is_repaired()
         {
             string source = Path.Combine(folder, "edited.appx");
             File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "signtool.appx"), source);
@@ -160,7 +174,8 @@ namespace Wp81Signer.Tests
             }
             AppPackage edited = AppPackage.Open(source);
             Assert.Equal(SignatureState.Broken, edited.Signature);
-            Assert.Equal(1, edited.ChangedFiles);
+            // .NET Framework при такой правке портит заголовки и остальных файлов, .NET 10 — нет.
+            Assert.NotEqual(0, edited.ChangedFiles);
 
             Assert.Equal(SignatureState.Valid, AppPackage.Open(Sign(source)).Signature);
         }
@@ -171,7 +186,7 @@ namespace Wp81Signer.Tests
             string source = Path.Combine(folder, "edited.appx");
             File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "signtool.appx"), source);
             using (var zip = System.IO.Compression.ZipFile.Open(source, System.IO.Compression.ZipArchiveMode.Update)) zip.GetEntry("resources.pri")!.Delete();
-            Assert.Equal(1, AppPackage.Open(source).ChangedFiles);
+            Assert.NotEqual(0, AppPackage.Open(source).ChangedFiles);
 
             string target = Sign(source);
 

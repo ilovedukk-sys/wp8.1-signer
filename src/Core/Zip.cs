@@ -24,6 +24,12 @@ namespace Wp81Signer.Core
         /// <summary>Где в заголовке записано место файла в архиве, если оно вынесено в поле ZIP64. Иначе ноль.</summary>
         public int WideOffset;
 
+        /// <summary>
+        /// Записан ли файл по правилам пакета. Если .NET Framework или PowerShell меняли что-то прямо в архиве, у остальных файлов
+        /// остаётся пометка «размеры указаны после данных», хотя после данных уже ничего нет. Windows такой пакет не принимает.
+        /// </summary>
+        public bool IsWellFormed;
+
         public bool IsFolder => Name.EndsWith("/") || Name.EndsWith("\\");
     }
 
@@ -148,7 +154,14 @@ namespace Wp81Signer.Core
 
             // Описатель после данных бывает разной длины, поэтому концом файла считается начало следующего.
             List<ZipItem> order = Items.OrderBy(item => item.Offset).ToList();
-            for (int i = 0; i < order.Count; i++) order[i].End = i + 1 < order.Count ? order[i + 1].Offset : offset;
+            for (int i = 0; i < order.Count; i++)
+            {
+                ZipItem item = order[i];
+                item.End = i + 1 < order.Count ? order[i + 1].Offset : offset;
+                long dataEnd = item.DataOffset + item.PackedSize, rest = item.End - dataEnd;
+                bool described = (BitConverter.ToUInt16(item.Header, 8) & 8) != 0;
+                item.IsWellFormed = described ? (rest == 16 || rest == 24) && BitConverter.ToUInt32(ReadAt(dataEnd, 4), 0) == 0x08074B50 : rest == 0;
+            }
         }
 
         /// <summary>
