@@ -7,7 +7,7 @@
 ## Как пользоваться
 
 1. Скачайте `wp81-signer.exe` из [Releases](../../releases). Устанавливать ничего не нужно.
-2. Перетащите в окно файл `.appx` или `.appxbundle`.
+2. Перетащите в окно файл `.appx` или `.appxbundle` (о старых `.xap` — [ниже](#файлы-xap)).
 3. Нажмите «подписать». Рядом с исходным файлом появится подписанная копия, например `Golub-signed.appx`.
 
 Нужна Windows 10 или 11. На Windows 7 и 8.1 сначала поставьте [.NET Framework 4.7.2](https://dotnet.microsoft.com/download/dotnet-framework/net472) или новее.
@@ -36,8 +36,16 @@ Windows может предупредить, что издатель прогр�
 - Предупреждает, если файл собран для эмулятора, а не для телефона.
 - Готовый файл сразу проверяет.
 
-**Файлам `.xap` подпись не нужна**: с компьютера они ставятся как есть. Программа откроет такой файл и скажет об этом. Файлы `.xap`, скачанные
-из Магазина, защищены от копирования, и с ними она ничего не делает.
+## Файлы .xap
+
+**Чтобы поставить `.xap` на свой телефон, подпись не нужна**: ставьте файл как есть. Программа откроет его и скажет об этом.
+
+Подпись нужна, когда компания раздаёт приложение сотрудникам. Нажмите «подписать» и выберите корпоративный сертификат `.pfx`: самодельный
+здесь не поможет, а телефон, который не доверяет сертификату, может такой файл не поставить. Подписываются и все программы внутри `.xap`,
+и сам файл, как это делает XapSignTool. Для раздачи Microsoft требует ещё и заранее перевести приложение в машинный код: сначала запустите
+`BuildMDILXap.ps1` из инструментов Windows Phone, потом подписывайте.
+
+Файлы `.xap`, скачанные из Магазина, защищены от копирования, и с ними программа ничего не делает.
 
 ## Сборка
 
@@ -69,7 +77,8 @@ dotnet run --project tests/Tests -f net10.0
 
 A small Windows program that signs Windows Phone 8.1 apps (`.appx` and `.appxbundle`). Drop a file into the window and press “sign”: a signed
 copy appears next to it. It needs neither signtool nor the Windows SDK. The certificate is created automatically, or you can use your own
-`.pfx`. The phone still has to be developer-unlocked. The interface is in Russian or English, depending on the language of Windows.
+`.pfx`. Old `.xap` files can be signed with your own company certificate, but your own phone does not need that. The phone still has to be
+developer-unlocked. The interface is in Russian or English, depending on the language of Windows.
 
 ## Лицензия
 

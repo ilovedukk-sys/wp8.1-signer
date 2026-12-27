@@ -103,9 +103,11 @@ namespace Wp81Signer.Core
         }
     }
 
-    /// <summary>Алгоритм хэша. В подписи он обязан совпадать с тем, которым считаны блоки пакета.</summary>
+    /// <summary>Алгоритм хэша. В подписи пакета он обязан совпадать с тем, которым считаны его блоки.</summary>
     sealed class HashKind
     {
+        /// <summary>Только для .xap: инструменты Windows Phone 8 подписывают их так, и телефоны того времени ждут именно этого.</summary>
+        public static readonly HashKind Sha1 = new HashKind(HashAlgorithmName.SHA1, "1.3.14.3.2.26", "", 20);
         public static readonly HashKind Sha256 = new HashKind(HashAlgorithmName.SHA256, "2.16.840.1.101.3.4.2.1", "http://www.w3.org/2001/04/xmlenc#sha256", 32);
         static readonly HashKind[] All =
         {
@@ -129,7 +131,7 @@ namespace Wp81Signer.Core
 
         public static HashKind? FromUri(string? uri) => All.FirstOrDefault(item => item.Uri == uri);
 
-        public static HashKind FromOid(byte[] oid) => All.FirstOrDefault(item => Bytes.Same(Der.Oid(item.Oid), oid)) ?? throw new InvalidDataException("OID");
+        public static HashKind FromOid(byte[] oid) => All.Concat(new[] { Sha1 }).FirstOrDefault(item => Bytes.Same(Der.Oid(item.Oid), oid)) ?? throw new InvalidDataException("OID");
 
         public IncrementalHash Start() => IncrementalHash.CreateHash(Name);
 

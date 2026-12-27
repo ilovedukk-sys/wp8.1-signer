@@ -8,7 +8,7 @@ using System.Xml.Linq;
 
 namespace Wp81Signer.Core
 {
-    /// <summary>Подписывает пакеты .appx и .appxbundle.</summary>
+    /// <summary>Подписывает пакеты .appx и .appxbundle, а также старые .xap.</summary>
     public static class Signer
     {
         /// <summary>
@@ -22,7 +22,12 @@ namespace Wp81Signer.Core
             try
             {
                 using (var input = File.OpenRead(source))
-                using (var output = new FileStream(draft, FileMode.Create, FileAccess.ReadWrite)) Sign(input, output, certificate);
+                using (var output = new FileStream(draft, FileMode.Create, FileAccess.ReadWrite))
+                {
+                    var zip = new ZipReader(input);
+                    if (Xap.IsXap(zip)) Xap.Sign(zip, output, certificate);
+                    else Sign(input, output, certificate);
+                }
                 if (File.Exists(target)) File.Delete(target);
                 File.Move(draft, target);
             }
@@ -169,11 +174,13 @@ namespace Wp81Signer.Core
             return Bytes.Join(result.ToArray());
         }
 
-        public static byte[] Wrap(byte[] digest, HashKind hash, bool bundle)
+        public static byte[] Wrap(byte[] digest, HashKind hash, bool bundle) => Wrap(digest, hash, 0x01010000, bundle ? BundleType : PackageType);
+
+        /// <summary>Хэш вместе с указанием, каким модулем Windows его проверять.</summary>
+        public static byte[] Wrap(byte[] digest, HashKind hash, int version, Guid fileType)
         {
             byte[] zero = Der.Integer(0);
-            byte[] type = Der.Sequence(Der.Oid(SipInfo), Der.Sequence(
-                Der.Integer(0x01010000), Der.Octets((bundle ? BundleType : PackageType).ToByteArray()), zero, zero, zero, zero, zero));
+            byte[] type = Der.Sequence(Der.Oid(SipInfo), Der.Sequence(Der.Integer(version), Der.Octets(fileType.ToByteArray()), zero, zero, zero, zero, zero));
             return Der.Sequence(type, Der.Sequence(Cms.HashAlgorithm(hash), Der.Octets(digest)));
         }
 

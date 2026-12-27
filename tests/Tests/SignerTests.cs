@@ -265,18 +265,74 @@ namespace Wp81Signer.Tests
         }
 
         [Fact]
-        public void Old_xap_needs_no_signature()
+        public void Xap_is_recognized()
         {
-            string manifest = "<Deployment xmlns=\"http://schemas.microsoft.com/windowsphone/2012/deployment\"><App xmlns=\"\" Title=\"Игра\" Version=\"1.0.0.0\" Publisher=\"Я\"><IconPath IsRelative=\"true\">Icon.png</IconPath></App></Deployment>";
-            var files = new Dictionary<string, byte[]> { ["WMAppManifest.xml"] = Encoding.UTF8.GetBytes(manifest), ["Icon.png"] = Samples.Noise(1, 50) };
-            AppPackage app = AppPackage.Open(Samples.Repacked(folder, files));
+            AppPackage app = AppPackage.Open(Samples.Xap(folder));
             Assert.True(app.IsXap);
             Assert.False(app.IsProtected);
+            Assert.Equal(SignatureState.None, app.Signature);
             Assert.Equal("Игра", app.Name);
             Assert.Equal(50, app.Logo!.Length);
 
-            files["WMAppPRHeader.xml"] = new byte[1];
-            Assert.True(AppPackage.Open(Samples.Repacked(folder, files)).IsProtected);
+            Assert.True(AppPackage.Open(Samples.Xap(folder, fromStore: true)).IsProtected);
+        }
+
+        [Fact]
+        public void Xap_is_signed_with_own_certificate()
+        {
+            string source = Samples.Xap(folder);
+            string once = Output(".xap"), twice = Path.Combine(folder, "twice.xap");
+            using (SigningCertificate certificate = Certificates.Open(Samples.Pfx(folder, "CN=Компания", "1"), "1"))
+            {
+                Signer.Sign(source, once, certificate);
+                Signer.Sign(once, twice, certificate);
+            }
+
+            foreach (string path in new[] { once, twice })
+            {
+                AppPackage app = AppPackage.Open(path);
+                Assert.Equal(SignatureState.Valid, app.Signature);
+                Assert.Equal("CN=Компания", app.Signer);
+                Assert.Equal("Я", app.Publisher);
+                using var before = new ZipReader(File.OpenRead(source));
+                using var after = new ZipReader(File.OpenRead(path));
+                Assert.Equal(before.Items.Select(item => item.Name), after.Items.Select(item => item.Name));
+                foreach (ZipItem item in before.Items.Where(item => !item.IsFolder))
+                {
+                    byte[] old = before.Read(item), signed = after.Read(after.Find(item.Name)!);
+                    // Программы, и только они, получают собственную подпись. Код в них прежний.
+                    if (item.Name != "Game.dll") Assert.Equal(old, signed);
+                    else Assert.Equal(PeHash(old), PeHash(signed));
+                    Assert.Equal(item.Name == "Game.dll", old.Length < signed.Length);
+                }
+            }
+            // При повторе подписи не накапливаются.
+            Assert.Equal(new FileInfo(once).Length, new FileInfo(twice).Length);
+        }
+
+        static byte[] PeHash(byte[] image)
+        {
+            using var hash = HashKind.Sha256.Start();
+            return PeImage.Hash(image, hash)!;
+        }
+
+        [Fact]
+        public void Any_changed_byte_breaks_the_signature_of_xap()
+        {
+            string target = Path.Combine(folder, "signed.xap");
+            using (SigningCertificate certificate = Certificates.CreateFor("CN=A")) Signer.Sign(Samples.Xap(folder), target, certificate);
+            byte[] signed = File.ReadAllBytes(target);
+            int archive;
+            using (FileStream file = File.OpenRead(target)) archive = (int)Xap.Read(file, out _);
+            string path = Path.Combine(folder, "changed.xap");
+            for (int position = 0; position < archive; position++)
+            {
+                byte[] copy = (byte[])signed.Clone();
+                copy[position] ^= 1;
+                File.WriteAllBytes(path, copy);
+                try { Assert.NotEqual(SignatureState.Valid, AppPackage.Open(path).Signature); }
+                catch (SigningException) { }
+            }
         }
 
         [Fact]

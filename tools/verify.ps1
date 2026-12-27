@@ -100,6 +100,36 @@ try {
         if ($difference) { $failed.Add("${sample}: состав не тот, что у signtool`n$($difference | ForEach-Object { "    $($_.SideIndicator) $($_.InputObject)" } | Out-String)") }
     }
 
+    # Старый .xap: проверяется подпись каждой программы внутри и, если Windows знает этот формат, самого файла.
+    $source = "$work\source-xap"
+    New-Item -ItemType Directory "$source\sub" | Out-Null
+    Copy-Item $App "$source\App.dll"
+    Copy-Item $signtool "$source\sub\Signed.dll" # Уже подписан, подпись должна замениться.
+    [IO.File]::WriteAllText("$source\AppManifest.xaml", '<Deployment />')
+    [IO.File]::WriteAllText("$source\WMAppManifest.xml", '<Deployment><App Title="Test" Version="1.0.0.0" Publisher="Test" /></Deployment>')
+    [IO.Compression.ZipFile]::CreateFromDirectory($source, "$work\App.xap")
+    $certificate = [Wp81Signer.Core.Certificates]::CreateFor('CN=Test XAP')
+    [Wp81Signer.Core.Signer]::Sign("$work\App.xap", "$work\ours-App.xap", $certificate)
+    $public = New-Object Security.Cryptography.X509Certificates.X509Certificate2 (, $certificate.Certificate.RawData)
+    $roots.Add($public)
+    $trusted.Add($public)
+    [IO.Compression.ZipFile]::ExtractToDirectory("$work\ours-App.xap", "$work\unpacked-xap")
+    foreach ($program in Get-ChildItem "$work\unpacked-xap" -Recurse -Filter *.dll) {
+        Invoke-Tool "программа $($program.Name) из .xap" $signtool verify, /pa, /v, $program.FullName
+        $signer = (Get-AuthenticodeSignature $program.FullName).SignerCertificate
+        if ($signer.Thumbprint -ne $public.Thumbprint) { $failed.Add("$($program.Name) из .xap: подписан не нами, а $($signer.Subject)") }
+    }
+    Copy-Item "$work\App.xap" "$work\signtool-App.xap"
+    $before = $failed.Count
+    Invoke-Tool 'signtool и .xap' $signtool sign, /fd, SHA1, /sha1, $own.Thumbprint, "$work\signtool-App.xap"
+    if ($failed.Count -gt $before) {
+        $failed.RemoveAt($before)
+        'Формата .xap эта Windows не знает: сам файл проверен только нашей программой'
+    }
+    else { Invoke-Tool 'ours-App.xap' $signtool verify, /pa, /v, "$work\ours-App.xap" }
+    $state = [Wp81Signer.Core.AppPackage]::Open("$work\ours-App.xap")
+    if ("$($state.Signature)" -ne 'Valid') { $failed.Add("ours-App.xap: $($state.Signature)") }
+
     foreach ($file in $files) {
         $zip = [IO.Compression.ZipFile]::OpenRead($file.FullName)
         $stream = $zip.GetEntry('AppxSignature.p7x').Open()

@@ -13,7 +13,7 @@
     <NoWarn>CS8600;CS8601;CS8602;CS8603;CS8604;CS8619;CS8620</NoWarn>
     <AssemblyName>wp81-signer</AssemblyName>
     <RootNamespace>Wp81Signer</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>Подпись WP 8.1</Product>
     <AssemblyTitle>Подпись приложений Windows Phone 8.1</AssemblyTitle>

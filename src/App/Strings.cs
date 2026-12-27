@@ -12,8 +12,8 @@ namespace Wp81Signer
         public static string DropHere => T("перетащите сюда", "drop it here");
         public static string ChooseApp => T("выберите приложение", "choose an app");
         public static string ChooseAppHint => T(
-            "Файл .appx или .appxbundle для Windows Phone 8.1. Программа подпишет его копию, сам файл останется прежним.",
-            "An .appx or .appxbundle file for Windows Phone 8.1. A copy will be signed, the file itself stays as it is.");
+            "Файл .appx, .appxbundle или .xap для Windows Phone 8.1. Программа подпишет его копию, сам файл останется прежним.",
+            "An .appx, .appxbundle or .xap file for Windows Phone 8.1. A copy will be signed, the file itself stays as it is.");
         public static string ChooseFile => T("выбрать файл", "choose file");
         public static string OtherFile => T("другой файл", "another file");
         public static string NotOpened => T("не открылось", "could not open it");
@@ -27,14 +27,17 @@ namespace Wp81Signer
         public static string StateExpired(string date) => T($"Срок подписи истёк {date}.", $"The signature expired on {date}.");
         public static string StateBroken => T("Подпись не подходит: файл меняли после неё.", "The signature does not match: the file was changed after signing.");
         public static string StateXap => T(
-            "Файлам .xap подпись не нужна. Ставьте его как есть программой Application Deployment.",
-            ".xap files need no signature. Install it as it is with Application Deployment.");
+            "Для своего телефона подпись файлам .xap не нужна: ставьте его как есть программой Application Deployment.",
+            "On your own phone .xap files need no signature: install it as it is with Application Deployment.");
         public static string StateProtected => T(
             "Этот .xap скачан из Магазина и защищён от копирования. С компьютера он не поставится, и подпись этого не изменит.",
             "This .xap comes from the Store and is copy-protected. It cannot be installed from a computer, and signing will not change that.");
 
         public static string WarnEmulator => T("Это сборка для эмулятора. На телефон нужна сборка ARM.", "This build is for the emulator. A phone needs the ARM build.");
         public static string WarnChanged => T("Файлы внутри меняли после сборки. Программа исправит их контрольные суммы.", "Files inside were changed after the build. Their checksums will be corrected.");
+        public static string WarnXap => T(
+            "Подпись .xap нужна, только если компания раздаёт приложение сотрудникам. Телефон, который не доверяет сертификату, может такой файл не поставить.",
+            "A .xap needs a signature only when a company gives the app to its employees. A phone that does not trust the certificate may refuse the file.");
         public static string WarnPublisher(string publisher) => T(
             $"Издатель сменится на {publisher}. Для телефона это будет другое приложение: поверх прежнего оно не встанет.",
             $"The publisher will change to {publisher}. The phone will treat it as a different app and will not update the old one.");
@@ -43,6 +46,7 @@ namespace Wp81Signer
         public static string CertificateAuto => T("создать автоматически", "create automatically");
         public static string CertificateOwn => T("свой файл .pfx", "my own .pfx file");
         public static string CertificateChoose => T("выбрать", "choose");
+        public static string CertificateChoosePfx => T("выбрать .pfx", "choose .pfx");
         public static string CertificateFilter => T("Сертификаты с ключом", "Certificates with a key") + "|*.pfx;*.p12";
         public static string CertificateMissing => T("Выберите файл .pfx или вернитесь к автоматическому сертификату.", "Choose a .pfx file or go back to the automatic certificate.");
         public static string Password => T("пароль", "password");
@@ -57,6 +61,9 @@ namespace Wp81Signer
         public static string DoneHint => T(
             "Подключите телефон кабелем, разблокируйте экран и поставьте этот файл программой Application Deployment.",
             "Connect the phone with a cable, unlock its screen and install this file with Application Deployment.");
+        public static string DoneHintXap => T(
+            "Файл предназначен для телефонов, подключённых к вашей компании.",
+            "The file is meant for phones enrolled with your company.");
         public static string ShowInFolder => T("показать в папке", "show in folder");
         public static string SignAnother => T("подписать другое", "sign another");
     }

@@ -47,7 +47,7 @@ namespace Wp81Signer.Core
         /// <summary>Пакет собран для эмулятора: процессор у телефонов другой.</summary>
         public bool ForEmulator { get; private set; }
 
-        /// <summary>Старый формат .xap: с компьютера он ставится без подписи.</summary>
+        /// <summary>Старый формат .xap: с компьютера он ставится и без подписи.</summary>
         public bool IsXap { get; private set; }
 
         /// <summary>Скачано из Магазина и зашифровано.</summary>
@@ -57,13 +57,20 @@ namespace Wp81Signer.Core
         {
             try
             {
-                using (var zip = new ZipReader(File.OpenRead(path)))
+                using (var file = File.OpenRead(path))
+                using (var zip = new ZipReader(file))
                 {
                     var result = new AppPackage(path);
+                    if (Xap.IsXap(zip))
+                    {
+                        result.ReadXap(zip, zip.Find(Xap.Manifest)!);
+                        long length = Xap.Read(file, out byte[]? signature);
+                        if (signature != null) result.Judge(signature, true, content => Xap.Matches(file, length, content));
+                        return result;
+                    }
                     if (zip.Find(Names.BundleManifest) is ZipItem bundle) result.ReadBundle(zip, bundle);
-                    else if (zip.Find("WMAppManifest.xml") is ZipItem xap && zip.Find(Names.BlockMap) == null) result.ReadXap(zip, xap);
                     else result.ReadManifest(zip);
-                    if (!result.IsXap) result.ReadSignature(zip);
+                    result.ReadSignature(zip);
                     return result;
                 }
             }
@@ -149,10 +156,16 @@ namespace Wp81Signer.Core
             ZipItem? file = zip.Find(Names.Signature);
             if (file == null) return;
 
-            Signature = SignatureState.Broken;
             byte[] signature = zip.Read(file);
-            if (signature.Length < 4 || !Bytes.Same(Bytes.Slice(signature, 0, 4), Digest.Magic)) return;
-            bool genuine = Cms.TryOpen(Bytes.Slice(signature, 4, signature.Length - 4), out byte[] content, out X509Certificate2? certificate);
+            bool marked = signature.Length >= 4 && Bytes.Same(Bytes.Slice(signature, 0, 4), Digest.Magic);
+            Judge(marked ? Bytes.Slice(signature, 4, signature.Length - 4) : signature, false, content => Matches(zip, file, content));
+        }
+
+        /// <summary>Решает, годится ли подпись. Владелец сертификата обязан быть издателем приложения везде, кроме .xap.</summary>
+        void Judge(byte[] signature, bool anySigner, Func<byte[], bool> matches)
+        {
+            Signature = SignatureState.Broken;
+            bool genuine = Cms.TryOpen(signature, out byte[] content, out X509Certificate2? certificate);
             if (certificate == null) return;
             using (certificate)
             {
@@ -165,7 +178,7 @@ namespace Wp81Signer.Core
                 {
                     return; // Поля сертификата испорчены.
                 }
-                if (!genuine || ChangedFiles > 0 || Signer != Publisher || !Matches(zip, file, content)) return;
+                if (!genuine || ChangedFiles > 0 || !anySigner && Signer != Publisher || !matches(content)) return;
                 Signature = Expires < DateTime.Now ? SignatureState.Expired : SignatureState.Valid;
             }
         }

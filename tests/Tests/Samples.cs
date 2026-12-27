@@ -149,6 +149,17 @@ namespace Wp81Signer.Tests
             return path;
         }
 
+        public static string Xap(string folder, bool fromStore = false)
+        {
+            string manifest = "<Deployment xmlns=\"http://schemas.microsoft.com/windowsphone/2012/deployment\"><App xmlns=\"\" Title=\"Игра\" Version=\"1.0.0.0\" Publisher=\"Я\"><IconPath IsRelative=\"true\">Icon.png</IconPath></App></Deployment>";
+            var files = new Dictionary<string, byte[]> { ["WMAppManifest.xml"] = Encoding.UTF8.GetBytes(manifest), ["AppManifest.xaml"] = Encoding.UTF8.GetBytes("<Deployment />"), ["Icon.png"] = Noise(1, 50), ["Game.dll"] = Program(8, 1000) };
+            if (fromStore) files["WMAppPRHeader.xml"] = new byte[1];
+            string path = Path.ChangeExtension(Repacked(folder, files), ".xap");
+            File.Delete(path);
+            File.Move(Path.Combine(folder, "app.appx"), path);
+            return path;
+        }
+
         /// <summary>Файл .pfx, который мог бы сделать человек.</summary>
         public static string Pfx(string folder, string subject, string password, int validDays = 100, string usage = "1.3.6.1.5.5.7.3.3")
         {

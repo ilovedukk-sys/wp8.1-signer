@@ -36,12 +36,14 @@ namespace Wp81Signer.Core
     sealed class ZipReader : IDisposable
     {
         readonly Stream stream;
+        readonly long length;
 
         public ZipReader(Stream stream)
         {
             this.stream = stream;
             try
             {
+                length = Xap.Read(stream, out _); // У подписанного .xap после архива дописана подпись.
                 ReadDirectory();
             }
             catch
@@ -101,8 +103,8 @@ namespace Wp81Signer.Core
 
         void ReadDirectory()
         {
-            int tail = (int)Math.Min(stream.Length, 22 + 65535 + 76);
-            long tailStart = stream.Length - tail;
+            int tail = (int)Math.Min(length, 22 + 65535 + 76);
+            long tailStart = length - tail;
             byte[] data = ReadAt(tailStart, tail);
             int end = -1;
             for (int i = tail - 22; i >= 0 && end < 0; i--)
@@ -120,10 +122,10 @@ namespace Wp81Signer.Core
                 size = BitConverter.ToInt64(wide, 40);
                 offset = BitConverter.ToInt64(wide, 48);
             }
-            if (offset < 0 || size < 0 || size > int.MaxValue || offset + size > stream.Length) throw Broken();
+            if (offset < 0 || size < 0 || size > int.MaxValue || offset + size > length) throw Broken();
 
             Directory = ReadAt(offset, (int)size);
-            Ending = ReadAt(offset + size, checked((int)(stream.Length - offset - size)));
+            Ending = ReadAt(offset + size, checked((int)(length - offset - size)));
             for (int at = 0; count > 0; count--)
             {
                 if (at + 46 > Directory.Length || BitConverter.ToUInt32(Directory, at) != 0x02014B50) throw Broken();
@@ -218,7 +220,7 @@ namespace Wp81Signer.Core
 
         byte[] ReadAt(long position, int count)
         {
-            if (position < 0 || position + count > stream.Length) throw Broken();
+            if (position < 0 || position + count > length) throw Broken();
             stream.Position = position;
             var result = new byte[count];
             for (int done = 0; done < count;)
@@ -370,6 +372,17 @@ namespace Wp81Signer.Core
         {
             byte[] directory = Directory();
             target.Write(directory, 0, directory.Length);
+        }
+
+        /// <summary>Заканчивает архив по-старому, без ZIP64: таким его ждут от .xap.</summary>
+        public void FinishClassic()
+        {
+            byte[] body = Bytes.Join(headers.ToArray());
+            if (headers.Count >= ushort.MaxValue) throw TooBig();
+            byte[] count = BitConverter.GetBytes((ushort)headers.Count);
+            byte[] ending = Bytes.Join(new byte[] { 0x50, 0x4B, 0x05, 0x06, 0, 0, 0, 0 }, count, count, BitConverter.GetBytes(body.Length), BitConverter.GetBytes(Offset()), new byte[2]);
+            target.Write(body, 0, body.Length);
+            target.Write(ending, 0, ending.Length);
         }
 
         uint Offset() => Position < uint.MaxValue ? (uint)Position : throw TooBig();

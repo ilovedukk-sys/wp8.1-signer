@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -28,6 +29,9 @@ namespace Wp81Signer
         SigningCertificate? certificate;
         string shownFile = "";
         bool busy;
+
+        /// <summary>Человек всё-таки решил подписать .xap. Сертификат для этого годится только свой.</summary>
+        bool signsXap;
 
         public MainWindow(string? file)
         {
@@ -53,7 +57,7 @@ namespace Wp81Signer
             Closed += (sender, e) => certificate?.Dispose();
         }
 
-        bool UsesOwn => OwnOption.IsChecked == true;
+        bool UsesOwn => signsXap || OwnOption.IsChecked == true;
 
         // Выбор файла
 
@@ -84,9 +88,11 @@ namespace Wp81Signer
             string? file = (e.Data.GetData(DataFormats.FileDrop) as string[])?.FirstOrDefault();
             if (busy || file == null) return;
             string extension = Path.GetExtension(file).ToLowerInvariant();
-            if ((extension == ".pfx" || extension == ".p12") && AppPanel.Visibility == Visibility.Visible && !app!.IsXap)
+            if ((extension == ".pfx" || extension == ".p12") && AppPanel.Visibility == Visibility.Visible && !app!.IsProtected)
             {
-                OwnOption.IsChecked = true;
+                if (app.IsXap) signsXap = true;
+                else OwnOption.IsChecked = true;
+                ShowSigning();
                 await SetCertificate(file);
             }
             else await Open(file);
@@ -110,16 +116,32 @@ namespace Wp81Signer
             AppVersion.Text = Strings.Version(app.Version);
             AppPublisher.Text = Strings.Publisher(app.Publisher);
             AppPublisher.ToolTip = app.Publisher;
-            AppState.Text = app.IsProtected ? Strings.StateProtected : app.IsXap ? Strings.StateXap : StateText(app);
+            AppState.Text = app.IsProtected ? Strings.StateProtected : app.IsXap && app.Signature == SignatureState.None ? Strings.StateXap : StateText(app);
             SignButton.Content = app.Signature == SignatureState.None ? Strings.Sign : Strings.SignAgain;
-            Show(SignButton, !app.IsXap);
-            Show(CertificatePanel, !app.IsXap);
-            Show(AppFolderButton, app.IsXap);
-            ShowError(null);
-            ShowWarnings();
+            signsXap = false;
+            ShowSigning();
             ShowPanel(AppPanel);
             FocusOn(app.IsXap ? AppFolderButton : SignButton);
             await FlipTo(() => SetTile("Accent", AppGlyph, app, app.Name));
+        }
+
+        /// <summary>Показывает то, что нужно для подписи. У .xap сначала только кнопку: обычно она ни к чему.</summary>
+        void ShowSigning()
+        {
+            bool xap = app != null && app.IsXap, signs = !xap || signsXap;
+            Show(AppFolderButton, !signs);
+            Show(SignButton, app?.IsProtected != true);
+            SignButton.IsDefault = signs;
+            SignButton.Style = (Style)FindResource(signs ? "Primary" : typeof(Button));
+            Show(CertificatePanel, signs);
+            Show(AutoOption, !xap);
+            Show(OwnOption, !xap);
+            Show(OwnPanel, UsesOwn);
+            Show(AppState, !signsXap || app!.Signature != SignatureState.None);
+            CertificateButton.Content = xap ? Strings.CertificateChoosePfx : Strings.CertificateChoose;
+            OwnPanel.Margin = new Thickness(xap ? 0 : 32, xap ? 0 : 12, 0, 0);
+            ShowError(null);
+            ShowWarnings();
         }
 
         static string StateText(AppPackage app)
@@ -136,7 +158,8 @@ namespace Wp81Signer
         void ShowWarnings()
         {
             var warnings = new List<string>();
-            if (app != null && !app.IsXap)
+            if (signsXap) warnings.Add(Strings.WarnXap);
+            else if (app != null && !app.IsXap)
             {
                 if (app.ForEmulator) warnings.Add(Strings.WarnEmulator);
                 if (app.ChangedFiles > 0) warnings.Add(Strings.WarnChanged);
@@ -151,10 +174,7 @@ namespace Wp81Signer
 
         void OnCertificateKind(object sender, RoutedEventArgs e)
         {
-            if (OwnPanel == null) return; // Окно ещё собирается.
-            Show(OwnPanel, UsesOwn);
-            ShowError(null);
-            ShowWarnings();
+            if (IsInitialized) ShowSigning();
         }
 
         async void OnChooseCertificate(object sender, RoutedEventArgs e)
@@ -220,6 +240,12 @@ namespace Wp81Signer
         async void OnSign(object sender, RoutedEventArgs e)
         {
             if (busy || app == null) return;
+            if (app.IsXap && !signsXap)
+            {
+                signsXap = true;
+                ShowSigning();
+                return;
+            }
             if (UsesOwn && !await TryCertificate(true)) return;
             ShowError(null);
 
@@ -246,6 +272,7 @@ namespace Wp81Signer
             shownFile = target;
             DoneFile.Text = Path.GetFileName(target);
             DoneFolder.Text = Path.GetDirectoryName(target);
+            DoneHint.Text = source.IsXap ? Strings.DoneHintXap : Strings.DoneHint;
             ShowPanel(DonePanel);
             FocusOn(FolderButton);
             await FlipTo(() => SetTile("Success", DoneGlyph, null, source.Name));

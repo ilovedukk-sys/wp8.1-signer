@@ -121,26 +121,10 @@ namespace Wp81Signer.Core
             if (image != null)
             {
                 byte[] bytes = image.ToArray();
-                using (IncrementalHash sha1 = IncrementalHash.CreateHash(HashAlgorithmName.SHA1)) result.ImageSha1 = HashImage(bytes, sha1);
-                using (IncrementalHash main = hash.Start()) result.ImageHash = HashImage(bytes, main);
+                using (IncrementalHash sha1 = HashKind.Sha1.Start()) result.ImageSha1 = PeImage.Hash(bytes, sha1);
+                using (IncrementalHash main = hash.Start()) result.ImageHash = PeImage.Hash(bytes, main);
             }
             return result;
-        }
-
-        /// <summary>Хэш программы без полей, которые меняет её собственная подпись.</summary>
-        static byte[]? HashImage(byte[] image, IncrementalHash hash)
-        {
-            int header = BitConverter.ToInt32(image, 0x3C);
-            if (header < 0 || header + 24 + 168 > image.Length || BitConverter.ToUInt32(image, header) != 0x00004550) return null;
-            int checksum = header + 24 + 64;
-            int security = header + 24 + (BitConverter.ToUInt16(image, header + 24) == 0x20B ? 144 : 128);
-            int end = BitConverter.ToInt32(image, security);
-            if (end <= security || end > image.Length) end = image.Length;
-            hash.AppendData(image, 0, checksum);
-            hash.AppendData(image, checksum + 4, security - checksum - 4);
-            hash.AppendData(image, security + 8, end - security - 8);
-            hash.AppendData(new byte[(8 - end % 8) % 8]);
-            return hash.GetHashAndReset();
         }
     }
 
