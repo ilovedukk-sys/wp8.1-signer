@@ -12,7 +12,8 @@ $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurs
     Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object FullName | Select-Object -Last 1 -ExpandProperty FullName
 if (-not $signtool) { throw 'Нет signtool: поставьте Windows SDK' }
 $makeappx = Join-Path (Split-Path $signtool) 'makeappx.exe'
-$work = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
+$work = Join-Path (Get-Location) 'out\verify' # Остаётся после проверки: если что-то не сошлось, файлы можно изучить.
+if (Test-Path $work) { Remove-Item $work -Recurse -Force }
 New-Item -ItemType Directory $work | Out-Null
 $failed = New-Object Collections.Generic.List[string]
 
@@ -88,7 +89,8 @@ try {
         Copy-Item "$work\$sample" "$work\signtool-$sample"
         Invoke-Tool "$sample у signtool" $signtool sign, /fd, SHA256, /sha1, $own.Thumbprint, "$work\signtool-$sample"
         $certificate = [Wp81Signer.Core.Certificates]::CreateFor('CN=Test, O=Дом')
-        [Wp81Signer.Core.Signer]::Sign("$work\$sample", "$work\ours-$sample", $certificate)
+        try { [Wp81Signer.Core.Signer]::Sign("$work\$sample", "$work\ours-$sample", $certificate) }
+        catch { $failed.Add("${sample}: $($_.Exception.InnerException.Message)"); continue }
         $certificate.Dispose()
         $files += Get-Item "$work\signtool-$sample", "$work\ours-$sample"
 
@@ -118,7 +120,6 @@ finally {
     foreach ($certificate in $trusted) { $roots.Remove($certificate) }
     $roots.Close()
     Remove-Item "Cert:\CurrentUser\My\$($own.Thumbprint)"
-    Remove-Item $work -Recurse -Force
 }
 $failed
 "Проверено файлов: $($files.Count), замечаний: $($failed.Count)"

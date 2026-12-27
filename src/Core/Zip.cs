@@ -21,6 +21,9 @@ namespace Wp81Signer.Core
         public long PackedSize;
         public long Size;
 
+        /// <summary>Где в заголовке записано место файла в архиве, если оно вынесено в поле ZIP64. Иначе ноль.</summary>
+        public int WideOffset;
+
         public bool IsFolder => Name.EndsWith("/") || Name.EndsWith("\\");
     }
 
@@ -132,13 +135,13 @@ namespace Wp81Signer.Core
                     Size = BitConverter.ToUInt32(header, 24),
                     Offset = BitConverter.ToUInt32(header, 42),
                 };
-                // Файлы больше 4 ГБ на Windows Phone 8.1 не встретятся.
-                if (item.PackedSize == uint.MaxValue || item.Size == uint.MaxValue || item.Offset == uint.MaxValue || item.Offset + 30 > offset) throw Broken();
+                ReadWideSizes(item, 46 + name, BitConverter.ToUInt16(header, 30));
+                if (item.PackedSize < 0 || item.Size < 0 || item.Offset < 0 || item.Offset + 30 > offset) throw Broken();
                 if ((BitConverter.ToUInt16(header, 8) & 1) != 0) throw new SigningException(Lang.T("Архив закрыт паролем.", "The archive is password-protected."));
                 byte[] local = ReadAt(item.Offset, 30);
                 if (BitConverter.ToUInt32(local, 0) != 0x04034B50) throw Broken();
                 item.DataOffset = item.Offset + 30 + BitConverter.ToUInt16(local, 26) + BitConverter.ToUInt16(local, 28);
-                if (item.DataOffset + item.PackedSize > offset) throw Broken();
+                if (item.PackedSize > offset - item.DataOffset) throw Broken();
                 Items.Add(item);
                 at += length;
             }
@@ -146,6 +149,41 @@ namespace Wp81Signer.Core
             // Описатель после данных бывает разной длины, поэтому концом файла считается начало следующего.
             List<ZipItem> order = Items.OrderBy(item => item.Offset).ToList();
             for (int i = 0; i < order.Count; i++) order[i].End = i + 1 < order.Count ? order[i + 1].Offset : offset;
+        }
+
+        /// <summary>
+        /// Новый MakeAppx пишет размеры в поле ZIP64 даже для маленьких файлов. В нём есть только те числа, вместо которых
+        /// в заголовке стоит 0xFFFFFFFF, и всегда в одном порядке.
+        /// </summary>
+        static void ReadWideSizes(ZipItem item, int at, int length)
+        {
+            byte[] header = item.Header;
+            for (int end = at + length; at + 4 <= end;)
+            {
+                int id = BitConverter.ToUInt16(header, at), size = BitConverter.ToUInt16(header, at + 2);
+                at += 4;
+                if (at + size > end) throw Broken();
+                if (id == 1)
+                {
+                    int field = at, fieldEnd = at + size;
+                    if (item.Size == uint.MaxValue) item.Size = Next();
+                    if (item.PackedSize == uint.MaxValue) item.PackedSize = Next();
+                    if (item.Offset == uint.MaxValue)
+                    {
+                        item.WideOffset = field;
+                        item.Offset = Next();
+                    }
+                    return;
+
+                    long Next()
+                    {
+                        if (field + 8 > fieldEnd) throw Broken();
+                        field += 8;
+                        return BitConverter.ToInt64(header, field - 8);
+                    }
+                }
+                at += size;
+            }
         }
 
         /// <summary>Пакеты и новые архиваторы пишут имена в UTF-8, а «Проводник» и старые — в кодировке DOS.</summary>
@@ -232,7 +270,8 @@ namespace Wp81Signer.Core
         public void Copy(ZipReader source, ZipItem item)
         {
             byte[] header = (byte[])item.Header.Clone();
-            BitConverter.GetBytes(Offset()).CopyTo(header, 42);
+            if (item.WideOffset > 0) BitConverter.GetBytes(Position).CopyTo(header, item.WideOffset);
+            else BitConverter.GetBytes(Offset()).CopyTo(header, 42);
             headers.Add(header);
             source.CopyRaw(item.Offset, item.End, Write);
         }

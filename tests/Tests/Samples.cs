@@ -62,6 +62,29 @@ namespace Wp81Signer.Tests
             return output.ToArray();
         }
 
+        /// <summary>Тот же пакет, но размеры и места файлов вынесены в поля ZIP64, как у нового MakeAppx.</summary>
+        public static byte[] Wide(byte[] package)
+        {
+            using (var zip = new ZipReader(new MemoryStream(package)))
+            {
+                var result = new MemoryStream();
+                long directory = zip.Items.Max(item => item.End);
+                result.Write(package, 0, (int)directory);
+                foreach (ZipItem item in zip.Items)
+                {
+                    byte[] header = (byte[])item.Header.Clone();
+                    foreach (int field in new[] { 20, 24, 42 }) BitConverter.GetBytes(uint.MaxValue).CopyTo(header, field);
+                    BitConverter.GetBytes((ushort)28).CopyTo(header, 30);
+                    byte[] extra = Bytes.Join(new byte[] { 1, 0, 24, 0 }, BitConverter.GetBytes(item.Size), BitConverter.GetBytes(item.PackedSize), BitConverter.GetBytes(item.Offset));
+                    result.Write(header, 0, header.Length);
+                    result.Write(extra, 0, extra.Length);
+                }
+                byte[] ending = ZipWriter.Ending(zip.Items.Count, result.Length - directory, directory);
+                result.Write(ending, 0, ending.Length);
+                return result.ToArray();
+            }
+        }
+
         /// <summary>Набор из приложения и картинок к нему.</summary>
         public static string Bundle(string folder)
         {

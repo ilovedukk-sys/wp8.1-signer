@@ -73,6 +73,16 @@ namespace Wp81Signer.Tests
         }
 
         [Fact]
+        public void Package_with_zip64_fields_is_signed()
+        {
+            string source = Path.Combine(folder, "wide.appx");
+            File.WriteAllBytes(source, Samples.Wide(Samples.Package(Samples.Files())));
+            Assert.Equal(0, AppPackage.Open(source).ChangedFiles);
+
+            Assert.Equal(SignatureState.Valid, AppPackage.Open(Sign(source)).Signature);
+        }
+
+        [Fact]
         public void Signing_twice_works()
         {
             string once = Sign(Samples.Package(folder, Samples.Files()));

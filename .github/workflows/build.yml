@@ -37,6 +37,15 @@ jobs:
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           tools\verify.ps1 out\signed
+      - name: Файлы, на которых проверка не прошла
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify
+          path: |
+            out/verify/*.appx
+            out/verify/*.appxbundle
+          retention-days: 5
       - uses: actions/upload-artifact@v4
         with:
           name: wp81-signer
