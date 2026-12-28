@@ -4,7 +4,7 @@
 # Кроме готовых файлов, собирает приложение и набор настоящим MakeAppx, подписывает их и signtool, и нашей программой
 # и сравнивает состав: он должен совпасть. Самодельные сертификаты на время проверки добавляются в доверенные
 # этого компьютера и потом удаляются.
-param([Parameter(Mandatory)][string]$Folder, [string]$App = 'src\App\bin\Release\net472\wp81-signer.exe')
+param([Parameter(Mandatory)][string]$Folder, [string]$App = 'src\App\bin\Release\net472\wp81-installer.exe')
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Security, System.IO.Compression, System.IO.Compression.FileSystem

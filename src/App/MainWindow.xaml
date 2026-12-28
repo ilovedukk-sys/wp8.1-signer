@@ -82,24 +82,32 @@
                                     <TextBlock x:Name="CertificateInfo" Style="{StaticResource Detail}" Margin="0,8,0,0" Visibility="Collapsed" />
                                 </StackPanel>
                             </StackPanel>
+                            <TextBlock x:Name="AppProgress" Style="{StaticResource Body}" Foreground="{StaticResource Text}" Margin="0,16,0,0" Visibility="Collapsed" Text="{x:Static local:Strings.Installing}" />
                             <TextBlock x:Name="AppError" Style="{StaticResource Body}" Foreground="{StaticResource Warning}" Margin="0,16,0,0" Visibility="Collapsed" />
+                            <TextBlock x:Name="AppAnswer" Style="{StaticResource Detail}" Margin="0,4,0,0" Visibility="Collapsed" />
+                            <StackPanel x:Name="ReinstallPanel" Margin="0,16,0,0" Visibility="Collapsed">
+                                <TextBlock Style="{StaticResource Body}" Text="{x:Static local:Strings.ReinstallHint}" />
+                                <Button HorizontalAlignment="Left" Margin="0,10,0,0" Padding="14,4,14,6" Content="{x:Static local:Strings.Reinstall}" Click="OnReinstall" />
+                            </StackPanel>
+                            <Button x:Name="ToolsButton" HorizontalAlignment="Left" Margin="0,12,0,0" Padding="14,4,14,6" Visibility="Collapsed" Content="{x:Static local:Strings.NoToolsHelp}" Click="OnToolsHelp" />
                         </StackPanel>
                     </ScrollViewer>
                     <StackPanel x:Name="AppButtons" Grid.Row="1" Orientation="Horizontal" Margin="0,24,0,0">
-                        <Button x:Name="AppFolderButton" Margin="0,0,12,0" Content="{x:Static local:Strings.ShowInFolder}" Click="OnShowInFolder" />
-                        <Button x:Name="SignButton" Style="{StaticResource Primary}" IsDefault="True" MinWidth="140" Margin="0,0,12,0" Click="OnSign" />
-                        <Button Content="{x:Static local:Strings.OtherFile}" Click="OnChoose" />
+                        <Button x:Name="InstallButton" Style="{StaticResource Primary}" MinWidth="140" Margin="0,0,12,0" Content="{x:Static local:Strings.Install}" Click="OnInstall" />
+                        <Button x:Name="SignButton" Margin="0,0,12,0" Content="{x:Static local:Strings.Sign}" Click="OnSign" />
+                        <Button x:Name="OtherButton" Content="{x:Static local:Strings.OtherFile}" Click="OnChoose" />
+                        <Button x:Name="CancelButton" IsCancel="True" Content="{x:Static local:Strings.Cancel}" Click="OnCancel" />
                     </StackPanel>
                 </Grid>
 
                 <StackPanel x:Name="DonePanel" Grid.Column="2" Visibility="Collapsed">
-                    <TextBlock Text="{x:Static local:Strings.Done}" Style="{StaticResource Title}" Margin="-2,-10,0,14" />
+                    <TextBlock x:Name="DoneTitle" Style="{StaticResource Title}" Margin="-2,-10,0,14" />
                     <TextBlock x:Name="DoneFile" Style="{StaticResource Body}" FontFamily="{StaticResource Semibold}" />
                     <TextBlock x:Name="DoneFolder" Style="{StaticResource Detail}" Margin="0,0,0,16" />
                     <TextBlock x:Name="DoneHint" Style="{StaticResource Body}" Margin="0,0,0,28" />
                     <StackPanel Orientation="Horizontal">
                         <Button x:Name="FolderButton" IsDefault="True" Style="{StaticResource Primary}" Margin="0,0,12,0" Content="{x:Static local:Strings.ShowInFolder}" Click="OnShowInFolder" />
-                        <Button Content="{x:Static local:Strings.SignAnother}" Click="OnChoose" />
+                        <Button x:Name="AnotherButton" Content="{x:Static local:Strings.SignAnother}" Click="OnChoose" />
                     </StackPanel>
                 </StackPanel>
             </Grid>

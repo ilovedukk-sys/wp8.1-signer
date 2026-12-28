@@ -30,8 +30,8 @@ namespace Wp81Signer
         string shownFile = "";
         bool busy;
 
-        /// <summary>Человек всё-таки решил подписать .xap. Сертификат для этого годится только свой.</summary>
-        bool signsXap;
+        /// <summary>Открыт выбор сертификата. Обычно он не нужен: по кабелю приложения ставятся и без подписи.</summary>
+        bool signing;
 
         public MainWindow(string? file)
         {
@@ -57,7 +57,7 @@ namespace Wp81Signer
             Closed += (sender, e) => certificate?.Dispose();
         }
 
-        bool UsesOwn => signsXap || OwnOption.IsChecked == true;
+        bool UsesOwn => app?.IsXap == true || OwnOption.IsChecked == true;
 
         // Выбор файла
 
@@ -90,9 +90,9 @@ namespace Wp81Signer
             string extension = Path.GetExtension(file).ToLowerInvariant();
             if ((extension == ".pfx" || extension == ".p12") && AppPanel.Visibility == Visibility.Visible && !app!.IsProtected)
             {
-                if (app.IsXap) signsXap = true;
-                else OwnOption.IsChecked = true;
-                ShowSigning();
+                signing = true;
+                OwnOption.IsChecked = true;
+                ShowApp();
                 await SetCertificate(file);
             }
             else await Open(file);
@@ -111,35 +111,38 @@ namespace Wp81Signer
             }
 
             app = opened!;
-            shownFile = path;
             AppName.Text = app.Name;
             AppVersion.Text = Strings.Version(app.Version);
             AppPublisher.Text = Strings.Publisher(app.Publisher);
             AppPublisher.ToolTip = app.Publisher;
-            AppState.Text = app.IsProtected ? Strings.StateProtected : app.IsXap && app.Signature == SignatureState.None ? Strings.StateXap : StateText(app);
-            SignButton.Content = app.Signature == SignatureState.None ? Strings.Sign : Strings.SignAgain;
-            signsXap = false;
-            ShowSigning();
+            signing = false;
+            ShowApp();
             ShowPanel(AppPanel);
-            FocusOn(app.IsXap ? AppFolderButton : SignButton);
+            FocusOn(InstallButton);
             await FlipTo(() => SetTile("Accent", AppGlyph, app, app.Name));
         }
 
-        /// <summary>Показывает то, что нужно для подписи. У .xap сначала только кнопку: обычно она ни к чему.</summary>
-        void ShowSigning()
+        /// <summary>Показывает либо само приложение, либо выбор сертификата для него.</summary>
+        void ShowApp()
         {
-            bool xap = app != null && app.IsXap, signs = !xap || signsXap;
-            Show(AppFolderButton, !signs);
-            Show(SignButton, app?.IsProtected != true);
-            SignButton.IsDefault = signs;
-            SignButton.Style = (Style)FindResource(signs ? "Primary" : typeof(Button));
-            Show(CertificatePanel, signs);
+            bool xap = app?.IsXap == true, usable = app != null && !app.IsProtected;
+            AppState.Text = app == null ? "" : app.IsProtected ? Strings.StateProtected : signing && !xap ? Strings.WhySign : StateText(app);
+            Show(AppState, !(signing && xap));
+            // Для .xap годится только свой сертификат: самодельному телефон не поверит.
+            Show(CertificatePanel, signing);
             Show(AutoOption, !xap);
             Show(OwnOption, !xap);
             Show(OwnPanel, UsesOwn);
-            Show(AppState, !signsXap || app!.Signature != SignatureState.None);
             CertificateButton.Content = xap ? Strings.CertificateChoosePfx : Strings.CertificateChoose;
             OwnPanel.Margin = new Thickness(xap ? 0 : 32, xap ? 0 : 12, 0, 0);
+
+            Show(InstallButton, usable && !signing && !app!.ForEmulator);
+            Show(SignButton, usable);
+            Show(OtherButton, !signing);
+            Show(CancelButton, signing);
+            InstallButton.IsDefault = !signing;
+            SignButton.IsDefault = signing;
+            SignButton.Style = (Style)FindResource(signing ? "Primary" : typeof(Button));
             ShowError(null);
             ShowWarnings();
         }
@@ -158,12 +161,12 @@ namespace Wp81Signer
         void ShowWarnings()
         {
             var warnings = new List<string>();
-            if (signsXap) warnings.Add(Strings.WarnXap);
+            if (signing && app?.IsXap == true) warnings.Add(Strings.WarnXap);
             else if (app != null && !app.IsXap)
             {
                 if (app.ForEmulator) warnings.Add(Strings.WarnEmulator);
                 if (app.ChangedFiles > 0) warnings.Add(Strings.WarnChanged);
-                string? publisher = UsesOwn ? certificate?.Subject : Certificates.PublisherFor(app.Publisher);
+                string? publisher = !signing ? null : UsesOwn ? certificate?.Subject : Certificates.PublisherFor(app.Publisher);
                 if (publisher != null && publisher != app.Publisher) warnings.Add(Strings.WarnPublisher(publisher));
             }
             AppWarning.Text = string.Join("\n", warnings);
@@ -174,7 +177,7 @@ namespace Wp81Signer
 
         void OnCertificateKind(object sender, RoutedEventArgs e)
         {
-            if (IsInitialized) ShowSigning();
+            if (IsInitialized) ShowApp();
         }
 
         async void OnChooseCertificate(object sender, RoutedEventArgs e)
@@ -235,15 +238,64 @@ namespace Wp81Signer
             return opened != null;
         }
 
+        // Установка
+
+        async void OnInstall(object sender, RoutedEventArgs e) => await Install(false);
+
+        async void OnReinstall(object sender, RoutedEventArgs e) => await Install(true);
+
+        async Task Install(bool again)
+        {
+            if (busy || app == null) return;
+            ShowError(null);
+            string? tool = PhoneInstaller.FindTool();
+            if (tool == null)
+            {
+                ShowError(Strings.NoTools);
+                Show(ToolsButton, true);
+                return;
+            }
+
+            AppPackage source = app;
+            InstallResult? result = null;
+            Show(AppProgress, true);
+            string? error = await Run(() => result = new PhoneInstaller(tool).Install(source, again));
+            Show(AppProgress, false);
+            if (error != null)
+            {
+                ShowError(error);
+                return;
+            }
+            if (!result!.Success)
+            {
+                ShowError(result.Problem);
+                AppAnswer.Text = Strings.PhoneAnswer(result.Answer);
+                Show(AppAnswer, true);
+                Show(ReinstallPanel, result.CanReinstall);
+                return;
+            }
+            DoneTitle.Text = result.Updated ? Strings.Updated : Strings.Installed;
+            DoneHint.Text = result.Updated ? Strings.UpdatedHint(source.Name) : Strings.InstalledHint(source.Name);
+            await ShowDone(source, null);
+        }
+
+        void OnToolsHelp(object sender, RoutedEventArgs e) => Process.Start(new ProcessStartInfo(Strings.NoToolsLink) { UseShellExecute = true });
+
         // Подпись
+
+        void OnCancel(object sender, RoutedEventArgs e)
+        {
+            signing = false;
+            ShowApp();
+        }
 
         async void OnSign(object sender, RoutedEventArgs e)
         {
             if (busy || app == null) return;
-            if (app.IsXap && !signsXap)
+            if (!signing)
             {
-                signsXap = true;
-                ShowSigning();
+                signing = true;
+                ShowApp();
                 return;
             }
             if (UsesOwn && !await TryCertificate(true)) return;
@@ -269,12 +321,23 @@ namespace Wp81Signer
                 return;
             }
 
-            shownFile = target;
-            DoneFile.Text = Path.GetFileName(target);
-            DoneFolder.Text = Path.GetDirectoryName(target);
+            DoneTitle.Text = Strings.Done;
             DoneHint.Text = source.IsXap ? Strings.DoneHintXap : Strings.DoneHint;
+            await ShowDone(source, target);
+        }
+
+        /// <param name="file">Файл, который появился на компьютере, если он есть.</param>
+        async Task ShowDone(AppPackage source, string? file)
+        {
+            shownFile = file ?? "";
+            DoneFile.Text = Path.GetFileName(shownFile);
+            DoneFolder.Text = file == null ? "" : Path.GetDirectoryName(file);
+            foreach (UIElement item in new UIElement[] { DoneFile, DoneFolder, FolderButton }) Show(item, file != null);
+            FolderButton.IsDefault = file != null;
+            AnotherButton.IsDefault = file == null;
+            AnotherButton.Style = (Style)FindResource(file == null ? "Primary" : typeof(Button));
             ShowPanel(DonePanel);
-            FocusOn(FolderButton);
+            FocusOn(file == null ? AnotherButton : FolderButton);
             await FlipTo(() => SetTile("Success", DoneGlyph, null, source.Name));
         }
 
@@ -356,6 +419,7 @@ namespace Wp81Signer
         {
             AppError.Text = text ?? "";
             Show(AppError, text != null);
+            foreach (UIElement item in new UIElement[] { AppAnswer, ReinstallPanel, ToolsButton }) Show(item, false);
             if (text != null) AppError.BringIntoView();
         }
 

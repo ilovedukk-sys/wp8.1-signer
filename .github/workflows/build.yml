@@ -49,8 +49,8 @@ jobs:
           retention-days: 5
       - uses: actions/upload-artifact@v4
         with:
-          name: wp81-signer
-          path: src/App/bin/Release/net472/wp81-signer.exe
+          name: wp81-installer
+          path: src/App/bin/Release/net472/wp81-installer.exe
           if-no-files-found: error
 
   # Черновик видит только владелец репозитория, публикует его он сам.
@@ -65,7 +65,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: wp81-signer
+          name: wp81-installer
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: bash tools/release.sh wp81-signer.exe
+        run: bash tools/release.sh wp81-installer.exe tools/install-phone-tools.ps1

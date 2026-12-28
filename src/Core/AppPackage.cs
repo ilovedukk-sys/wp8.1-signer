@@ -41,6 +41,9 @@ namespace Wp81Signer.Core
         public string Signer { get; private set; } = "";
         public DateTime Expires { get; private set; }
 
+        /// <summary>Общие библиотеки, без которых приложение не запустится: имена их пакетов.</summary>
+        public IReadOnlyCollection<string> Dependencies { get; private set; } = new string[0];
+
         /// <summary>Сколько файлов меняли после сборки. При подписи их хэши будут посчитаны заново.</summary>
         public int ChangedFiles { get; private set; }
 
@@ -80,6 +83,25 @@ namespace Wp81Signer.Core
             }
         }
 
+        /// <summary>Лежит ли в файле одна из нужных библиотек, собранная для телефона.</summary>
+        internal static bool IsDependency(string path, IReadOnlyCollection<string> names)
+        {
+            try
+            {
+                using (var zip = new ZipReader(File.OpenRead(path)))
+                {
+                    ZipItem? manifest = zip.Find(Names.Manifest);
+                    if (manifest == null) return false;
+                    XElement? identity = Xml.Read(zip.Read(manifest)).Root.Child("Identity");
+                    return names.Contains(identity.Text("Name"), StringComparer.OrdinalIgnoreCase) && !IsEmulator(identity.Text("ProcessorArchitecture"));
+                }
+            }
+            catch (Exception error) when (error is SigningException || error is InvalidDataException || error is IOException)
+            {
+                return false; // Посторонний файл рядом с приложением.
+            }
+        }
+
         void ReadBundle(ZipReader zip, ZipItem manifest)
         {
             XElement? root = Xml.Read(zip.Read(manifest)).Root;
@@ -109,6 +131,8 @@ namespace Wp81Signer.Core
             Version = identity.Text("Version");
             Publisher = identity.Text("Publisher");
             ForEmulator = IsEmulator(identity.Text("ProcessorArchitecture"));
+
+            Dependencies = root.Child("Dependencies")?.Elements().Select(item => item.Text("Name")).Where(name => name.Length > 0).ToList() ?? new List<string>();
 
             XElement? visual = root.Child("Applications").Child("Application").Child("VisualElements");
             string shown = root.Child("Properties").Child("DisplayName")?.Value ?? "";
